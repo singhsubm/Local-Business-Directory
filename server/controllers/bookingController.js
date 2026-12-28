@@ -1,21 +1,24 @@
 const Booking = require('../models/Booking');
 const Business = require('../models/Business');
+const {
+  canManageBooking,
+  canTransitionBookingStatus
+} = require('../utils/bookingAuthorization');
 
 // @desc    Create new booking
 // @route   POST /api/bookings
 // @access  Private (User)
 exports.createBooking = async (req, res, next) => {
   try {
-    const { 
-      businessId, 
-      date, 
-      time, 
-      problem, 
-      // 🟢 New Fields Extract karo
+    const {
+      businessId,
+      date,
+      time,
+      problem,
       contactName,
-      contactPhone, 
-      contactEmail, 
-      alternatePhone 
+      contactPhone,
+      contactEmail,
+      alternatePhone
     } = req.body;
 
     const business = await Business.findById(businessId);
@@ -23,7 +26,7 @@ exports.createBooking = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Business not found' });
     }
 
-    if (business.owner.toString() === req.user.id) {
+    if (String(business.owner) === String(req.user.id)) {
       return res.status(400).json({ success: false, error: 'Owner cannot book own business' });
     }
 
@@ -33,7 +36,6 @@ exports.createBooking = async (req, res, next) => {
       date,
       time,
       problem,
-      // 🟢 Save New Fields
       contactName,
       contactPhone,
       contactEmail,
@@ -46,7 +48,6 @@ exports.createBooking = async (req, res, next) => {
   }
 };
 
-
 // @desc    Get bookings for a specific business (For Owner Dashboard)
 // @route   GET /api/bookings/business/:businessId
 // @access  Private (Owner)
@@ -54,7 +55,15 @@ exports.getBusinessBookings = async (req, res, next) => {
   try {
     const business = await Business.findById(req.params.businessId);
 
-    if (business.owner.toString() !== req.user.id && req.user.role !== 'admin') {
+    if (!business) {
+      return res.status(404).json({ success: false, error: 'Business not found' });
+    }
+
+    if (!canManageBooking({
+      businessOwnerId: business.owner,
+      userId: req.user.id,
+      role: req.user.role
+    })) {
       return res.status(403).json({ success: false, error: 'Not authorized' });
     }
 
@@ -91,15 +100,36 @@ exports.getMyBookings = async (req, res, next) => {
   }
 };
 
-
-// @desc    Update Status (Accept/Reject)
+// @desc    Update booking status (business owner or admin only)
 // @route   PUT /api/bookings/:id
 exports.updateBookingStatus = async (req, res, next) => {
   try {
-    const { status } = req.body; // 'confirmed' or 'rejected'
+    const { status } = req.body;
     const booking = await Booking.findById(req.params.id);
 
-    if(!booking) return res.status(404).json({error: "Booking not found"});
+    if (!booking) {
+      return res.status(404).json({ success: false, error: 'Booking not found' });
+    }
+
+    const business = await Business.findById(booking.business);
+    if (!business) {
+      return res.status(404).json({ success: false, error: 'Business not found' });
+    }
+
+    if (!canManageBooking({
+      businessOwnerId: business.owner,
+      userId: req.user.id,
+      role: req.user.role
+    })) {
+      return res.status(403).json({ success: false, error: 'Not authorized to manage this booking' });
+    }
+
+    if (!canTransitionBookingStatus(booking.status, status)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid booking status transition: ${booking.status} -> ${status}`
+      });
+    }
 
     booking.status = status;
     await booking.save();
@@ -110,17 +140,18 @@ exports.updateBookingStatus = async (req, res, next) => {
   }
 };
 
+// @desc    Delete a booking created by the authenticated customer
+// @route   DELETE /api/bookings/:id
 exports.deleteBooking = async (req, res, next) => {
   try {
     const booking = await Booking.findById(req.params.id);
 
     if (!booking) {
-      return res.status(404).json({ success: false, error: "Booking not found" });
+      return res.status(404).json({ success: false, error: 'Booking not found' });
     }
 
-    // only owner can delete
-    if (booking.user.toString() !== req.user.id) {
-      return res.status(403).json({ success: false, error: "Not authorized" });
+    if (String(booking.user) !== String(req.user.id)) {
+      return res.status(403).json({ success: false, error: 'Not authorized' });
     }
 
     await booking.deleteOne();
