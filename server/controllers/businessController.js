@@ -3,6 +3,7 @@ const User = require('../models/User'); // ✅ Needed for Role Upgrade
 const Blacklist = require('../models/Blacklist');
 const uploadToCloudinary = require('../utils/cloudinary');
 const cloudinary = require("cloudinary").v2;
+const { sanitizeBusinessPayload } = require('../utils/sanitizeBusinessPayload');
 
 
 const extractPublicId = (url) => {
@@ -138,7 +139,7 @@ exports.createBusiness = async (req, res, next) => {
     }
 
     // 🟢 5. CREATE ENTRY
-    const business = await Business.create(req.body);
+    const business = await Business.create(sanitizeBusinessPayload(req.body, req.user.id, { creating: true }));
 
     // 🟢 6. AUTO-UPGRADE ROLE (The Fix)
     // Agar user pehle normal 'user' tha, ab wo Business/Pro ban gaya hai.
@@ -195,7 +196,7 @@ exports.updateBusiness = async (req, res, next) => {
     );
 
     // TEXT FIELDS
-    const fieldsToUpdate = { ...req.body };
+    const fieldsToUpdate = sanitizeBusinessPayload(req.body, req.user.id);
 
     if (typeof fieldsToUpdate.location === "string")
       fieldsToUpdate.location = JSON.parse(fieldsToUpdate.location);
